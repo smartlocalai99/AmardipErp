@@ -1,7 +1,9 @@
 import { getUserFromRequest } from "@/lib/auth";
 import { canGenerateBoq, isBoqAdmin } from "@/lib/quotationPermissions";
-import { getQuotationById } from "@/lib/quotations";
+import { getQuotationById, locateQuotationSheetRow } from "@/lib/quotations";
 import { getFullBoqRow } from "@/lib/googleSheets";
+
+const MISSING_MESSAGE = "This quotation's row isn't in the BOQ sheet's \"Form Responses 1\" tab any more. Use \"Add back to sheet\" on the Quotations page to put it back.";
 
 export default async function handler(req, res) {
   if (req.method !== "GET") return res.status(405).json({ success: false, message: "Method not allowed." });
@@ -15,14 +17,22 @@ export default async function handler(req, res) {
   }
 
   try {
-    const quotation = await getQuotationById({ id: req.query.id, actor });
-    if (!quotation) return res.status(404).json({ success: false, message: "Quotation not found." });
-    if (!quotation.sheetRow) {
+    // Also enforces who may view this quotation.
+    const visible = await getQuotationById({ id: req.query.id, actor });
+    if (!visible) return res.status(404).json({ success: false, message: "Quotation not found." });
+
+    // Rows in the sheet move (the linked Google Form pushes them down), so
+    // the row is found by the quotation's row key, never by a saved number.
+    const located = await locateQuotationSheetRow(req.query.id);
+    if (!located) return res.status(404).json({ success: false, message: "Quotation not found." });
+    if (located.notWritten) {
       return res.status(400).json({ success: false, message: "This quotation doesn't have a price from the sheet yet." });
     }
+    if (located.missing) return res.status(404).json({ success: false, message: MISSING_MESSAGE });
 
-    const rows = await getFullBoqRow(quotation.sheetRow);
-    return res.status(200).json({ success: true, rows, sheetRow: quotation.sheetRow });
+    const result = await getFullBoqRow({ key: located.key, quotation: located.quotation, formRow: located.formRow });
+    if (!result) return res.status(404).json({ success: false, message: MISSING_MESSAGE });
+    return res.status(200).json({ success: true, rows: result.rows, sheetRow: result.row });
   } catch (err) {
     console.error("Fetch BOQ row error:", err);
     return res.status(400).json({ success: false, message: err.message || "Failed to fetch the BOQ row." });
