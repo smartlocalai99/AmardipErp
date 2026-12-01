@@ -29,7 +29,7 @@ export default async function handler(req, res) {
           noOfFloors: q.noOfFloors,
           createdAt: q.createdAt,
         })),
-        inSheet: plan.present.length + plan.linked.length,
+        inSheet: plan.present.length + plan.linked.length + plan.inForm.length,
       });
     }
 

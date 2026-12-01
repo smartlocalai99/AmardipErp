@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   isErpRowKey, boqRowValues, sheetCell, rowMatchesQuotation, indexRowKeys,
   planSheetPresence, restoreKeys, priceColumnIndex, columnLetter, parsePrice, cabinTypeForSheet, doorTypeForSheet,
+  rowIsSameQuote, findFormResponseRow, erpWroteQuotation, lastErpWriteMs, planErpSheetRows, formRowPricesQuotation,
 } from "../lib/boqSheetRows.js";
 
 const quote = (over = {}) => ({
@@ -130,6 +131,80 @@ test("price column is found by its header, falling back to Z", () => {
   assert.equal(parsePrice("₹ 9,45,000"), 945000);
   assert.equal(parsePrice(""), null);
   assert.equal(parsePrice("0"), null);
+});
+
+// A form timestamp as the sheet stores it: a date serial of the India wall-clock time.
+const istSerial = (y, mo, d, h, mi, s) => Date.UTC(y, mo - 1, d, h, mi, s) / 86400000 + 25569;
+const full = (stamp, name, mobile, w, d, floors, pax, door, cabin, motor) => [stamp, "", name, "Kadapa", mobile, w, d, floors, pax, door, cabin, "MACHINE ROOM", motor, "600MM"];
+const imported = (over) => quote({ key: null, storedRow: 3, wellWidth: 0, wellDepth: 0, noOfFloors: "G+4", noOfPassenger: 6, cabinType: "SS CABIN", motorType: "GEARED MOTOR", mobileNo: "8074969758", ...over });
+
+test("a form response is the same quote by its specs, whatever the ERP renamed the customer to", () => {
+  const najar = full(istSerial(2021, 6, 18, 11, 1, 4), "NAJAR AHMADH", 8074969758, 0, 0, "G+4", 6, "SS FULL VISION GLASS AUTO DOOR", "SS CABIN", "GEARED MOTOR");
+  const nazeer = imported({ customerName: "Nazeer Ahamad S", doorType: "SS FULL VISION GLASS AUTO DOOR" });
+  assert.ok(rowIsSameQuote(najar, nazeer));
+  assert.equal(rowIsSameQuote(najar, { ...nazeer, doorType: "SS FRAME COLLAPSIBLE GATE" }), false);
+  assert.equal(rowIsSameQuote(najar, { ...nazeer, mobileNo: "8074969759" }), false);
+});
+
+test("a form response only stands in for pricing when the sheet would price it the same way", () => {
+  const row = full(istSerial(2026, 9, 22, 13, 12, 41), "HASEENA", 8008210276, 1500, 1500, "G+3", 6, "SS CLAD AUTO DOOR", "SS CABIN", "GEAR LESS MOTOR");
+  const q = quote({ customerName: "Haseena Begum", mobileNo: "8008210276", noOfFloors: "G+3", doorType: "SS CLAD AUTO DOOR", cabinType: "SS CABIN", doorOpening: "800MM" });
+  assert.ok(formRowPricesQuotation(row, q));
+  assert.equal(formRowPricesQuotation(row, { ...q, doorOpening: "900MM" }), false); // the ERP would send the 900/1000 door
+  assert.equal(formRowPricesQuotation(row, { ...q, cabinType: "SS CABIN AUTO DOOR" }), false);
+});
+
+test("of several identical form responses, the one closest to the quotation's creation is its row", () => {
+  const same = (stamp) => full(stamp, "REDDY", 8897722114, 0, 0, "G+3", 6, "SS FRAME COLLAPSIBLE GATE", "SS CABIN", "GEAR LESS MOTOR");
+  const rows = [header, same(istSerial(2021, 6, 18, 11, 23, 32)), same(istSerial(2021, 6, 18, 11, 26, 31)), ["2026-11-30T07:43:58.326Z", "", "REDDY"]];
+  const q = imported({ customerName: "Reddy", mobileNo: "8897722114", noOfFloors: "G+3", doorType: "SS FRAME COLLAPSIBLE GATE", motorType: "GEAR LESS MOTOR" });
+  assert.equal(findFormResponseRow({ ...q, createdAt: "2021-06-18T05:56:31Z" }, rows), 3); // 11:26:31 IST
+  assert.equal(findFormResponseRow({ ...q, createdAt: "2021-06-18T05:53:32Z" }, rows), 2); // 11:23:32 IST
+  assert.equal(findFormResponseRow({ ...q, mobileNo: "9000000000" }, rows), null);
+});
+
+test("only quotations the ERP wrote can be missing — never ones imported from the form", () => {
+  const formRows = [
+    header,
+    full(istSerial(2021, 6, 13, 7, 26, 25), "Amar", 9000875857, 1500, 1590, "G+2", 6, "MS FRAME COLLAPSIBLE GATE", "MS CABIN", "GEARED MOTOR"), // 2
+    full(istSerial(2021, 6, 18, 10, 51, 33), "hari", 8074969758, 0, 0, "G+4", 6, "SS HALF VISION GLASS AUTO DOOR", "SS CABIN", "GEARED MOTOR"), // 3
+    full(istSerial(2021, 6, 18, 11, 1, 4), "NAJAR AHMADH", 8074969758, 0, 0, "G+4", 6, "SS FULL VISION GLASS AUTO DOOR", "SS CABIN", "GEARED MOTOR"), // 4
+    full(istSerial(2021, 6, 18, 11, 4, 16), "NAJAR AHMADH", 8074969758, 0, 0, "G+4", 6, "SS FRAME COLLAPSIBLE GATE", "SS CABIN", "GEARED MOTOR"), // 5
+    full(istSerial(2026, 11, 30, 11, 51, 47), "kapi", 47103, 1500, 1500, "G+3", 10, "MANUAL MS TELISCOPIC DOOR", "MS CABIN", "GEAR LESS MOTOR"), // 6
+    full("2026-11-30T07:43:58.326Z", "Swarup eye hospital", 8309969274, 1500, 1500, "G+2", 8, "SS HALF VISION GLASS AUTO DOOR", "SS  CABIN AUTO DOOR", "GEAR LESS MOTOR"), // 7
+  ];
+  // The ERP's rows left in 'Old Form Responses 1' when the form was re-linked.
+  const oldErpRows = [
+    full("2026-10-12T11:04:57.669Z", "Haseena madam", 8008210276, 1500, 1500, "G+2", 6, "SS FRAME COLLAPSIBLE GATE", "SS CABIN", "GEAR LESS MOTOR"),
+    full("2026-11-23T05:25:59.324Z", "Ameer Basha", 8919933085, 2438, 1370, "G+2", 8, "MS FULL VISION GLASS AUTO DOOR", "MS CABIN AUTO DOOR", "GEAR LESS MOTOR"),
+  ];
+  const app = (id, over) => quote({ id, key: null, storedRow: 560, ...over });
+  const quotations = [
+    imported({ id: "nazeer-1", customerName: "Nazeer Ahamad S", doorType: "SS HALF VISION GLASS AUTO DOOR", createdAt: "2021-06-18T05:21:33Z" }),
+    imported({ id: "nazeer-2", customerName: "Nazeer Ahamad S", doorType: "SS FULL VISION GLASS AUTO DOOR", createdAt: "2021-06-18T05:31:04Z" }),
+    imported({ id: "old-duplicate", customerName: "Nazeer Ahamad S", doorType: "MS FRAME COLLAPSIBLE GATE", cabinType: "MS CABIN", createdAt: "2021-06-18T05:21:33Z" }),
+    app("haseena", { customerName: "Haseena madam", mobileNo: "8008210276", wellWidth: 1500, wellDepth: 1500, noOfFloors: "G+2", doorType: "SS FRAME COLLAPSIBLE GATE", cabinType: "SS CABIN", createdAt: "2026-10-12T11:04:50Z" }),
+    // renamed in the ERP after it was written; still the ERP's (written 9s after creation, same mobile)
+    app("ameer", { customerName: "Ameer Basha Shaik", mobileNo: "8919933085", wellWidth: 2438, wellDepth: 1370, noOfFloors: "G+2", noOfPassenger: 8, createdAt: "2026-11-23T05:25:50Z" }),
+    app("chiranjeevi", { storedRow: 552, createdAt: "2026-11-30T06:18:50Z" }), // overwritten after the re-link
+    app("swarup", { customerName: "Swarup eye hospital", mobileNo: "8309969274", wellWidth: 1500, wellDepth: 1500, noOfFloors: "G+2", storedRow: 552, createdAt: "2026-11-30T07:43:50Z" }),
+    imported({ id: "kapi", customerName: "kapi", mobileNo: "47103", wellWidth: 1500, wellDepth: 1500, noOfFloors: "G+3", noOfPassenger: 10, doorType: "MANUAL MS TELISCOPIC DOOR", cabinType: "MS CABIN", motorType: "GEAR LESS MOTOR", createdAt: "2026-11-30T06:21:47Z" }),
+  ];
+  assert.equal(new Date(lastErpWriteMs(oldErpRows)).toISOString(), "2026-11-23T05:25:59.324Z");
+  assert.equal(erpWroteQuotation(quotations[1], oldErpRows, lastErpWriteMs(oldErpRows)), false);
+  assert.equal(erpWroteQuotation({ ...quotations[1], key: "2026-12-01T00:00:00.000Z" }, oldErpRows, NaN), true);
+
+  const plan = planErpSheetRows(quotations, formRows, oldErpRows);
+  assert.deepEqual(plan.missing.map((q) => q.id), ["haseena", "ameer", "chiranjeevi"]);
+  assert.deepEqual(plan.linked.map((l) => [l.id, l.row]), [["swarup", 7]]);
+  assert.deepEqual(plan.inForm.map((q) => q.id), ["kapi"]);
+  assert.deepEqual(plan.notFromApp.map((q) => q.id), ["nazeer-1", "nazeer-2", "old-duplicate"]);
+  // ...and the imported ones still have their own form rows for Open BOQ.
+  assert.equal(findFormResponseRow(quotations[0], formRows), 3);
+  assert.equal(findFormResponseRow(quotations[1], formRows), 4);
+  assert.equal(findFormResponseRow(quotations[2], formRows), null);
+  // With no old tab at all, only quotations with a row key count.
+  assert.deepEqual(planErpSheetRows(quotations, formRows, []).missing, []);
 });
 
 test("row key index is 1-based and keeps the first occurrence", () => {

@@ -3,7 +3,7 @@ import { canGenerateBoq, isBoqAdmin } from "@/lib/quotationPermissions";
 import { getQuotationById, locateQuotationSheetRow } from "@/lib/quotations";
 import { getFullBoqRow } from "@/lib/googleSheets";
 
-const MISSING_MESSAGE = "This quotation's row isn't in the BOQ sheet's \"Form Responses 1\" tab any more. Use \"Add back to sheet\" on the Quotations page to put it back.";
+const MISSING_MESSAGE = "This quotation's row isn't in the BOQ sheet's \"Form Responses 1\" tab. If it's listed under \"Add back to sheet\" on the Quotations page, add it back from there.";
 
 export default async function handler(req, res) {
   if (req.method !== "GET") return res.status(405).json({ success: false, message: "Method not allowed." });
@@ -30,7 +30,7 @@ export default async function handler(req, res) {
     }
     if (located.missing) return res.status(404).json({ success: false, message: MISSING_MESSAGE });
 
-    const result = await getFullBoqRow({ key: located.key, quotation: located.quotation, formRow: located.formRow });
+    const result = await getFullBoqRow({ key: located.key, quotation: located.quotation, formRow: located.formRow, formResponse: Boolean(located.formResponse) });
     if (!result) return res.status(404).json({ success: false, message: MISSING_MESSAGE });
     return res.status(200).json({ success: true, rows: result.rows, sheetRow: result.row });
   } catch (err) {
