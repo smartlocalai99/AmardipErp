@@ -106,6 +106,12 @@ test("price column is found by its header, falling back to Z", () => {
   const moved = [...Array(27).fill("x")];
   moved[26] = "Customer Price ";
   assert.equal(priceColumnIndex(moved), 26);
+  // The live 'boq automation' header row (read 2026-12-01) spells it "COUSTMER PRICE".
+  const live = ["Timestamp", "S.NO", "NAME", "ADDRESS ", "MOBILE NO", "WELL WIDTH", "WELL DEPTH", "NO_OF_FLOORS", "NO_OF_PASSENGER",
+    "DOOR TYPE", "CABIN TYPE", "HEAD ROOM", "MOTOR TYPE", "DOOR OPENING", "COMMON MATERIAL", "DOOR MATERIAL", "CABIN MATERIAL",
+    "MOTOR  MATERIAL", "ROPE COST", "RAIL COST", "ADD AD LF", "TOTAL COST", "LABOUR TRA", "TAX", "PROJECT COST", "COUSTMER PRICE"];
+  assert.equal(priceColumnIndex(live), 25);
+  assert.equal(priceColumnIndex([...live.slice(0, 20), "NEW COLUMN", ...live.slice(20)]), 26); // a column inserted before it
   assert.equal(columnLetter(25), "Z");
   assert.equal(columnLetter(26), "AA");
   assert.equal(columnLetter(0), "A");
