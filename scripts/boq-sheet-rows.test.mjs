@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   isErpRowKey, boqRowValues, sheetCell, rowMatchesQuotation, indexRowKeys,
-  planSheetPresence, restoreKeys, priceColumnIndex, columnLetter, parsePrice, cabinTypeForSheet,
+  planSheetPresence, restoreKeys, priceColumnIndex, columnLetter, parsePrice, cabinTypeForSheet, doorTypeForSheet,
 } from "../lib/boqSheetRows.js";
 
 const quote = (over = {}) => ({
@@ -34,6 +34,18 @@ test("row values and cell types match what the ERP always wrote (A..N)", () => {
   assert.deepEqual(sheetCell(""), {});
   assert.deepEqual(sheetCell(null), {});
   assert.equal(cabinTypeForSheet("MS CABIN"), "MS CABIN");
+});
+
+test("clad doors with a 900MM+ opening use the sheet's 900/1000 door price", () => {
+  assert.equal(doorTypeForSheet("MS CLAD AUTO DOOR", "900MM"), "MS CLAD AUTO DOOR 900/1000");
+  assert.equal(doorTypeForSheet("SS CLAD AUTO DOOR", "1000MM"), "SS CLAD AUTO DOOR 900/1000");
+  assert.equal(doorTypeForSheet("SS CLAD AUTO DOOR", "1200MM"), "SS CLAD AUTO DOOR 900/1000");
+  assert.equal(doorTypeForSheet("SS CLAD AUTO DOOR", "800MM"), "SS CLAD AUTO DOOR");
+  assert.equal(doorTypeForSheet("MS CLAD AUTO DOOR", "600MM"), "MS CLAD AUTO DOOR");
+  assert.equal(doorTypeForSheet("SS HALF VISION GLASS AUTO DOOR", "900MM"), "SS HALF VISION GLASS AUTO DOOR");
+  assert.equal(doorTypeForSheet("MS CLAD AUTO DOOR", ""), "MS CLAD AUTO DOOR");
+  assert.equal(boqRowValues(quote({ doorType: "SS CLAD AUTO DOOR", doorOpening: "900MM" }), "k")[9], "SS CLAD AUTO DOOR 900/1000");
+  assert.equal(boqRowValues(quote(), "k")[9], "SS CLAD AUTO DOOR"); // 800MM: unchanged
 });
 
 test("a row matches its quotation by name, mobile, size and floors", () => {

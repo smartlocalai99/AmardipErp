@@ -4,6 +4,7 @@ import { PROJECT_CHECKLIST_PHASES, PROJECT_CHECKLIST_ITEMS, PHASE_ICON_KEYS, pro
 import PhaseIcon from "@/components/PhaseIcon";
 import { formatJobDuration, minutesBetween } from "@/lib/jobDuration";
 import { readableLocation } from "@/lib/location";
+import { doorTypeForSheet } from "@/lib/boqSheetRows";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -18,6 +19,17 @@ const typeOptions = {
   headRoom: ["MACHINE ROOM", "MACHINE ROOM LESS"],
   doorOpening: ["600MM", "700MM", "800MM", "900MM", "1000MM", "1200MM"],
 };
+
+// Quotations whose price can be fetched again from the BOQ sheet (the API
+// refuses accepted, rejected and converted ones).
+const PRICE_REFRESH_STATUSES = new Set(["DRAFT", "BOQ_GENERATED", "CALCULATED", "SENT"]);
+
+// Shown under Door Opening when the sheet's separate 900/1000 clad door
+// price applies, so it's clear why a wider opening costs more.
+function cladDoorPriceNote(doorType, doorOpening) {
+  const sheetName = doorTypeForSheet(doorType, doorOpening);
+  return sheetName !== doorType ? `Priced with the sheet's ${sheetName} rate.` : "";
+}
 
 const fieldLabels = {
   serialNo: "S.NO",
@@ -345,8 +357,14 @@ export default function QuotationsPage({ user, initialData }) {
     }
   }
 
-  async function refreshPriceFromSheet(id) {
+  async function refreshPriceFromSheet(q) {
+    const id = q.id;
     if (priceRefreshInFlightRef.current.has(id)) return; // blocks a fast mobile double-tap
+    if (q.status !== "DRAFT") {
+      const current = q.finalPrice ? `₹${formatRupees(q.finalPrice)}` : "the current price";
+      const reshare = q.status === "SENT" ? " It goes back to BOQ_GENERATED, so share it again afterwards." : "";
+      if (!window.confirm(`Get the latest price for ${q.quotationNo} from the BOQ sheet? It replaces ${current}.${reshare}`)) return;
+    }
     priceRefreshInFlightRef.current.add(id);
     setError("");
     setSubmitting(`price-${id}`);
@@ -484,7 +502,7 @@ export default function QuotationsPage({ user, initialData }) {
                 index={i}
                 canGenerate={canGenerate}
                 busy={submitting === `price-${q.id}`}
-                onRefreshPrice={() => refreshPriceFromSheet(q.id)}
+                onRefreshPrice={() => refreshPriceFromSheet(q)}
                 onViewQuotation={() => setQuotationView(q)}
                 onOnboardProject={() => setProjectQuotation(q)}
                 onOpenBoq={() => setBoqView(q)}
@@ -555,7 +573,7 @@ export default function QuotationsPage({ user, initialData }) {
               <SelectField fieldKey="cabinType" required form={form} errors={formErrors} registerField={registerField} onChange={updateForm} options={typeOptions.cabinType} />
               <SelectField fieldKey="motorType" required form={form} errors={formErrors} registerField={registerField} onChange={updateForm} options={typeOptions.motorType} />
               <SelectField fieldKey="headRoom" required form={form} errors={formErrors} registerField={registerField} onChange={updateForm} options={typeOptions.headRoom} />
-              <SelectField fieldKey="doorOpening" required form={form} errors={formErrors} registerField={registerField} onChange={updateForm} options={typeOptions.doorOpening} />
+              <SelectField fieldKey="doorOpening" required form={form} errors={formErrors} registerField={registerField} onChange={updateForm} options={typeOptions.doorOpening} hint={cladDoorPriceNote(form.doorType, form.doorOpening)} />
             </QuotationSection>
           </div>
           <div className="sticky bottom-0 -mx-4 -mb-4 border-t border-slate-100 bg-white/95 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
@@ -934,6 +952,16 @@ function QuotationCard({ quotation, index, canGenerate, busy, onRefreshPrice, on
               Open BOQ
             </button>
           )}
+          {canGenerate && quotation.status !== "DRAFT" && PRICE_REFRESH_STATUSES.has(quotation.status) && (
+            <button
+              onClick={onRefreshPrice}
+              disabled={busy}
+              className="h-10 flex items-center justify-center gap-1 rounded-xl border border-[#0a649d] bg-white text-[11px] font-black text-[#0a649d] active:scale-95 transition disabled:opacity-70"
+            >
+              {busy && <Spinner className="h-3 w-3 border-[#0a649d]/30 border-t-[#0a649d]" />}
+              {busy ? "Getting Price…" : "Refresh Price"}
+            </button>
+          )}
           {shareEnabled && (
             <Link
               href={`/admin/quotations/${quotation.id}/print`}
@@ -1081,6 +1109,9 @@ function EditQuotationModal({ quotation, onClose, onSuccess }) {
             <option value="">Select door opening size</option>
             {typeOptions.doorOpening.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
+          {cladDoorPriceNote(form.doorType, form.doorOpening) && (
+            <span className="mt-1 block text-[10px] font-bold text-slate-500">{cladDoorPriceNote(form.doorType, form.doorOpening)}</span>
+          )}
         </label>
 
         {error && <p className="rounded-xl border border-red-100 bg-red-50 p-3 text-xs font-bold text-red-700">{error}</p>}
@@ -1653,7 +1684,7 @@ function DimensionField({ fieldKey, form, errors, registerField, onChange, unit,
   );
 }
 
-function SelectField({ fieldKey, required = false, form, errors, registerField, onChange, options }) {
+function SelectField({ fieldKey, required = false, form, errors, registerField, onChange, options, hint = "" }) {
   return (
     <label className="block">
       <span className="mb-1.5 block text-[11px] font-black uppercase tracking-wide text-slate-500">
@@ -1671,6 +1702,7 @@ function SelectField({ fieldKey, required = false, form, errors, registerField, 
         ))}
       </select>
       {errors[fieldKey] && <span className="mt-1 block text-[10px] font-bold text-red-600">{errors[fieldKey]}</span>}
+      {!errors[fieldKey] && hint && <span className="mt-1 block text-[10px] font-bold text-slate-500">{hint}</span>}
     </label>
   );
 }
