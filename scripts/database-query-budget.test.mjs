@@ -122,6 +122,7 @@ test("quotation statistics include permission without needing a quotation-list r
       getUserFromRequest: async () => ({ id: 1, role }),
       isBoqAdmin: async () => allowed,
       ensureQuotationTables: async () => {},
+      quotationIdsNotInSheet: async () => [],
       query: async () => ({ rows: [{ total_quotations: 3, draft_quotations: 1 }] }),
       listOngoingProjectsFromSheet: async () => null,
     }, ["handler"]);

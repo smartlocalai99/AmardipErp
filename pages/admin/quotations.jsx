@@ -458,7 +458,6 @@ export default function QuotationsPage({ user, initialData }) {
         {error && <p className="rounded-2xl border border-red-100 bg-red-50 p-3 text-xs font-bold text-red-700">{error}</p>}
 
         {activeTab === "projects" && canGenerate && <LegacyCustomerIdsNotice />}
-        {activeTab === "quotations" && canGenerate && <MissingSheetQuotationsNotice />}
 
         {activeTab === "projects" ? (
           projectsLoading ? (
@@ -1704,113 +1703,6 @@ function SelectField({ fieldKey, required = false, form, errors, registerField, 
       {errors[fieldKey] && <span className="mt-1 block text-[10px] font-bold text-red-600">{errors[fieldKey]}</span>}
       {!errors[fieldKey] && hint && <span className="mt-1 block text-[10px] font-bold text-slate-500">{hint}</span>}
     </label>
-  );
-}
-
-// ERP quotations that aren't in the BOQ sheet's "Form Responses 1" tab
-// (overwritten by a later quotation, or left in "Old Form Responses 1" when
-// the form was re-linked). Lists them and adds them back on request; hidden
-// when every ERP quotation is in the sheet.
-function MissingSheetQuotationsNotice() {
-  const [missing, setMissing] = useState([]);
-  const [selected, setSelected] = useState(() => new Set());
-  const [status, setStatus] = useState("loading");
-  const [message, setMessage] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    fetch("/api/quotations/sheet-rows")
-      .then((res) => res.json())
-      .then((data) => {
-        if (!active) return;
-        if (data.success) {
-          const list = data.missing || [];
-          setMissing(list);
-          setSelected(new Set(list.map((q) => q.id)));
-          setStatus("ready");
-        } else {
-          setStatus("hidden");
-        }
-      })
-      .catch(() => active && setStatus("hidden"));
-    return () => { active = false; };
-  }, []);
-
-  function toggle(id) {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  async function restore() {
-    const ids = missing.filter((q) => selected.has(q.id)).map((q) => q.id);
-    if (!ids.length) return;
-    if (!window.confirm(`Add ${ids.length} quotation${ids.length === 1 ? "" : "s"} back to the BOQ sheet as new rows at the end of "Form Responses 1"? Saved prices don't change.`)) return;
-    setStatus("saving");
-    setMessage("");
-    try {
-      const res = await fetch("/api/quotations/sheet-rows", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.message || "Failed to add the quotations back");
-      const added = (data.restored || []).filter((r) => r.row).length;
-      setMessage(`Added ${added} quotation${added === 1 ? "" : "s"} back to the BOQ sheet.`);
-      setMissing([]);
-      setStatus("done");
-    } catch (err) {
-      setMessage(err.message);
-      setStatus("ready");
-    }
-  }
-
-  if (status === "done") {
-    return <p className="rounded-2xl border border-emerald-100 bg-emerald-50 p-3 text-xs font-bold text-emerald-800">{message}</p>;
-  }
-  if (status === "loading" || status === "hidden" || missing.length === 0) return null;
-
-  const count = missing.filter((q) => selected.has(q.id)).length;
-  return (
-    <div className="rounded-3xl border border-amber-200 bg-amber-50 p-4 space-y-3">
-      <div>
-        <p className="text-sm font-black text-amber-900">
-          {missing.length} quotation{missing.length === 1 ? "" : "s"} from the ERP {missing.length === 1 ? "isn't" : "aren't"} in the BOQ sheet
-        </p>
-        <p className="mt-0.5 text-[11px] font-semibold text-amber-800">
-          Not found in &ldquo;Form Responses 1&rdquo; &mdash; overwritten earlier, or left in the old responses tab when the form was re-linked. Untick any you don&apos;t want back.
-        </p>
-      </div>
-      <ul className="max-h-64 space-y-1 overflow-y-auto rounded-2xl bg-white/70 p-2 text-[11px] font-semibold text-slate-700">
-        {missing.map((q) => (
-          <li key={q.id}>
-            <label className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1">
-              <input
-                type="checkbox"
-                checked={selected.has(q.id)}
-                onChange={() => toggle(q.id)}
-                className="h-4 w-4 shrink-0 accent-[#0a649d]"
-              />
-              <span className="min-w-0 flex-1 truncate">{q.customerName} &middot; {q.noOfFloors}</span>
-              <span className="shrink-0 tabular-nums text-slate-400">{q.quotationNo}</span>
-            </label>
-          </li>
-        ))}
-      </ul>
-      {message && <p className="text-[11px] font-bold text-red-700">{message}</p>}
-      <button
-        type="button"
-        onClick={restore}
-        disabled={status === "saving" || count === 0}
-        className="h-10 w-full rounded-xl bg-[#0a649d] text-xs font-black text-white disabled:opacity-50"
-      >
-        {status === "saving" ? "Adding…" : `Add ${count} back to sheet`}
-      </button>
-    </div>
   );
 }
 

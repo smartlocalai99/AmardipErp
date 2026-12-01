@@ -1,6 +1,6 @@
 import { getUserFromRequest } from "@/lib/auth";
 import { query } from "@/lib/db";
-import { ensureQuotationTables } from "@/lib/quotations";
+import { ensureQuotationTables, quotationIdsNotInSheet } from "@/lib/quotations";
 import { listOngoingProjectsFromSheet } from "@/lib/googleSheets";
 import { isBoqAdmin } from "@/lib/quotationPermissions";
 
@@ -25,6 +25,8 @@ export default async function handler(req, res) {
     return null;
   });
   const frontOffice = actor.role === "front_office";
+  // Same quotations as the Quotations list: only what's in the BOQ sheet.
+  const hiddenIds = await quotationIdsNotInSheet();
   const result = await query(`
     SELECT
       COUNT(*) FILTER (WHERE $1::boolean = false OR status <> 'DRAFT')::int AS total_quotations,
@@ -34,7 +36,8 @@ export default async function handler(req, res) {
       COUNT(*) FILTER (WHERE status = 'ACCEPTED')::int AS accepted_quotations,
       (SELECT COUNT(*)::int FROM quotation_projects WHERE status = 'ONGOING') AS ongoing_projects
     FROM quotation_requests
-  `, [frontOffice]);
+    WHERE id <> ALL($2::uuid[])
+  `, [frontOffice, hiddenIds]);
 
   const row = result.rows[0] || {};
   let ongoingProjects = Number(row.ongoing_projects || 0);

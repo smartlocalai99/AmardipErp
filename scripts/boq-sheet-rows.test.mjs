@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   isErpRowKey, boqRowValues, sheetCell, rowMatchesQuotation, indexRowKeys,
-  planSheetPresence, restoreKeys, priceColumnIndex, columnLetter, parsePrice, cabinTypeForSheet, doorTypeForSheet,
-  rowIsSameQuote, findFormResponseRow, erpWroteQuotation, planErpSheetRows, formRowPricesQuotation,
+  planSheetPresence, priceColumnIndex, columnLetter, parsePrice, cabinTypeForSheet, doorTypeForSheet,
+  rowIsSameQuote, findFormResponseRow, quotationsNotInSheet, formRowPricesQuotation,
 } from "../lib/boqSheetRows.js";
 
 const quote = (over = {}) => ({
@@ -102,17 +102,6 @@ test("two identical re-quotes get two different rows, or one is missing", () => 
   assert.deepEqual(plan.missing.map((q) => q.id), ["b"]);
 });
 
-test("restore keys use the creation time and never repeat", () => {
-  const keys = restoreKeys(
-    [{ createdAt: "2026-10-01T10:00:00.000Z" }, { createdAt: "2026-10-01T10:00:00.000Z" }, { createdAt: null }],
-    ["2026-10-01T10:00:00.000Z"]
-  );
-  assert.equal(keys[0], "2026-10-01T10:00:00.001Z");
-  assert.equal(keys[1], "2026-10-01T10:00:00.002Z");
-  assert.ok(isErpRowKey(keys[2]));
-  assert.equal(new Set(keys).size, 3);
-});
-
 test("price column is found by its header, falling back to Z", () => {
   const headers = ["Timestamp", "S.NO", "Name"];
   assert.equal(priceColumnIndex(headers), 25);
@@ -163,7 +152,7 @@ test("of several identical form responses, the one closest to the quotation's cr
   assert.equal(findFormResponseRow({ ...q, mobileNo: "9000000000" }, rows), null);
 });
 
-test("only the ERP's own quotations can be missing — never ones imported from the form", () => {
+test("the list shows what's in the sheet: a quotation whose row isn't there is hidden", () => {
   // 'Form Responses 1' as it is now: the form's responses, then the ERP's rows, in one table.
   const formRows = [
     header,
@@ -191,14 +180,12 @@ test("only the ERP's own quotations can be missing — never ones imported from 
     imported({ id: "haseena-import", customerName: "Haseena Begum", mobileNo: "8008210276", wellWidth: 1500, wellDepth: 1500, noOfFloors: "G+3", doorType: "SS FRAME COLLAPSIBLE GATE", motorType: "GEAR LESS MOTOR", createdAt: "2026-09-22T07:42:41Z" }),
     app("early", { createdAt: "2026-07-01T00:00:00Z" }), // before the ERP wrote to the sheet: imported era
   ];
-  assert.equal(erpWroteQuotation(quotations[1], formRows), false);
-  assert.equal(erpWroteQuotation({ ...quotations[1], key: "2026-12-01T00:00:00.000Z" }, formRows), true);
-
-  const plan = planErpSheetRows(quotations, formRows);
-  assert.deepEqual(plan.missing.map((q) => q.id), ["chiranjeevi"]);
-  assert.deepEqual(plan.linked.map((l) => [l.id, l.row]), [["haseena", 8], ["ameer", 9], ["swarup", 10]]);
-  assert.deepEqual(plan.inForm, []);
-  assert.deepEqual(plan.notFromApp.map((q) => q.id), ["nazeer-1", "nazeer-2", "old-duplicate", "kapi", "haseena-import", "early"]);
+  // Shown: ERP rows found by key/details/first row (haseena, ameer renamed, swarup) and
+  // imported quotations found as form responses (nazeer, kapi, haseena-import).
+  assert.deepEqual(quotationsNotInSheet(quotations, formRows), ["old-duplicate", "chiranjeevi", "early"]);
+  // The client deletes Swarup's row in the sheet: it's hidden too.
+  const withoutSwarup = formRows.filter((row) => row[2] !== "Swarup eye hospital");
+  assert.deepEqual(quotationsNotInSheet(quotations, withoutSwarup), ["old-duplicate", "chiranjeevi", "swarup", "early"]);
   // ...and the imported ones still have their own form rows for Open BOQ.
   assert.equal(findFormResponseRow(quotations[0], formRows), 3);
   assert.equal(findFormResponseRow(quotations[1], formRows), 4);
