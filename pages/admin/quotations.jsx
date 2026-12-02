@@ -1411,6 +1411,18 @@ function EditProjectModal({ project, onClose, onSuccess }) {
 const shortDateTime = (value) => new Date(value).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
 const mapLink = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
 const hasCoords = (row) => Number.isFinite(Number(row?.gpsLatitude)) && Number.isFinite(Number(row?.gpsLongitude)) && row.gpsLatitude !== null && row.gpsLongitude !== null;
+const dayOnly = (value) => new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+const timeOnly = (value) => new Date(value).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+// "2 Dec, 9:00 am–11:30 am" — or both full times if a visit ran past midnight.
+const visitWhen = ({ startedAt, endedAt }) =>
+  dayOnly(startedAt) === dayOnly(endedAt)
+    ? `${dayOnly(startedAt)}, ${timeOnly(startedAt)}–${timeOnly(endedAt)}`
+    : `${shortDateTime(startedAt)} – ${shortDateTime(endedAt)}`;
+const ordinal = (n) => {
+  const lastTwo = n % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) return `${n}th`;
+  return `${n}${["th", "st", "nd", "rd"][n % 10] || "th"}`;
+};
 
 function ProjectChecklistModal({ project, onClose }) {
   // "So far" crew time, refreshed every minute while the checklist is open.
@@ -1419,6 +1431,28 @@ function ProjectChecklistModal({ project, onClose }) {
     const timer = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(timer);
   }, []);
+  // Each visit's own time per step (1st visit, 2nd visit, ...), loaded when
+  // the checklist opens.
+  const [visitsByKey, setVisitsByKey] = useState(() => new Map());
+  useEffect(() => {
+    if (!project.id) return undefined;
+    let active = true;
+    fetch(`/api/quotations/projects/${project.id}/work-visits`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!active || !data.success) return;
+        const grouped = new Map();
+        for (const visit of data.visits || []) {
+          if (!grouped.has(visit.itemKey)) grouped.set(visit.itemKey, []);
+          grouped.get(visit.itemKey).push(visit);
+        }
+        setVisitsByKey(grouped);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [project.id]);
   const completions = project.checklistCompletions || [];
   // Erection time: from each worker's GPS check-in until they save a step's
   // progress slider; summed per worker and per step on the server.
@@ -1518,6 +1552,7 @@ function ProjectChecklistModal({ project, onClose }) {
                   const when = stepWork?.updatedAt || completion?.completedAt || null;
                   const place = stepWork && hasCoords(stepWork) ? stepWork : completion && hasCoords(completion) ? completion : null;
                   const worked = formatJobDuration(stepWork?.minutes);
+                  const visits = visitsByKey.get(item) || [];
                   return (
                     <div
                       key={item}
@@ -1555,8 +1590,32 @@ function ProjectChecklistModal({ project, onClose }) {
                               </a>
                             </>
                           )}
-                          {worked && ` · ${worked} worked`}
+                          {worked && visits.length === 0 && ` · ${worked} worked`}
                         </p>
+                      )}
+                      {visits.length > 0 && (
+                        <ol className="mt-1.5 space-y-1 border-t border-slate-200/70 pt-1.5">
+                          {visits.map((visit, index) => (
+                            <li key={`${visit.startedAt}-${index}`} className="flex items-start justify-between gap-3 text-[10px]">
+                              <span className="min-w-0 font-semibold text-slate-500">
+                                <span className="font-black text-slate-700">{ordinal(index + 1)} visit</span>
+                                {" · "}
+                                {visitWhen(visit)}
+                                {visit.byName && ` · ${visit.byName}`}
+                                {` → ${visit.percent}%`}
+                              </span>
+                              <span className="shrink-0 font-black tabular-nums text-slate-700">{formatJobDuration(visit.minutes) || "0m"}</span>
+                            </li>
+                          ))}
+                          {visits.length > 1 && (
+                            <li className="flex items-start justify-between gap-3 border-t border-dashed border-slate-200 pt-1 text-[10px]">
+                              <span className="font-black text-slate-700">Total</span>
+                              <span className="shrink-0 font-black tabular-nums text-slate-900">
+                                {formatJobDuration(visits.reduce((sum, visit) => sum + (visit.minutes || 0), 0)) || "0m"}
+                              </span>
+                            </li>
+                          )}
+                        </ol>
                       )}
                     </div>
                   );
