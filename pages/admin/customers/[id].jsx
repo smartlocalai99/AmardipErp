@@ -285,9 +285,25 @@ function EditCustomerSheet({ customer, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  // AMC dates come from a plan + start date, like Renew AMC. The plan starts
+  // on the customer's current one when their dates match it; otherwise
+  // "Keep current dates" leaves them exactly as they are.
+  const [planMonths, setPlanMonths] = useState(() => matchingPlanMonths(form.amc_starting_date, form.amc_ending_date));
 
   function updateField(key, value) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function applyPlan(months, startDate) {
+    setPlanMonths(months);
+    setForm((current) => {
+      const start = startDate ?? current.amc_starting_date;
+      if (!months) return { ...current, amc_starting_date: start };
+      // Old imports may hold DD/MM/YYYY text: a plan then starts today.
+      const begin = /^\d{4}-\d{2}-\d{2}$/.test(start || "") ? start : todayInputDate();
+      const end = planEndDate(begin, months);
+      return { ...current, amc_starting_date: begin, amc_ending_date: end, amc_warranty_due: end };
+    });
   }
 
   async function handleSubmit(event) {
@@ -324,14 +340,38 @@ function EditCustomerSheet({ customer, onClose, onSaved }) {
         {message && <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-3 text-xs font-bold text-emerald-700">{message}</div>}
 
         <div className="grid gap-3 sm:grid-cols-2">
-          {EDIT_FIELDS.map((field) => (
-            <label key={field.key} className={field.type === "textarea" ? "sm:col-span-2" : ""}>
-              <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">
-                {field.label}
-              </span>
-              <FieldInput field={field} value={form[field.key]} onChange={updateField} />
-            </label>
-          ))}
+          {EDIT_FIELDS.map((field) => {
+            if (field.key === "amc_starting_date" || field.key === "amc_ending_date") return null;
+            if (field.key === "amc_warranty_due") {
+              return (
+                <div key="amc-plan" className="contents">
+                  <label>
+                    <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">AMC plan</span>
+                    <select value={planMonths} onChange={(event) => applyPlan(Number(event.target.value) || 0)} className="amardip-field w-full text-sm">
+                      <option value={0}>Keep current dates</option>
+                      {RENEWAL_PLANS.map((plan) => <option key={plan.months} value={plan.months}>{plan.label}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">AMC start date</span>
+                    <input type="date" value={form.amc_starting_date || ""} onChange={(event) => applyPlan(planMonths, event.target.value)} className="amardip-field w-full text-sm" />
+                  </label>
+                  <div className="sm:col-span-2">
+                    <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">AMC ends on (due date)</span>
+                    <p className="flex h-11 items-center rounded-xl bg-slate-50 px-3 text-sm font-black text-slate-800">{readableInputDate(form.amc_ending_date || form.amc_warranty_due)}</p>
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <label key={field.key} className={field.type === "textarea" ? "sm:col-span-2" : ""}>
+                <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">
+                  {field.label}
+                </span>
+                <FieldInput field={field} value={form[field.key]} onChange={updateField} />
+              </label>
+            );
+          })}
         </div>
 
         <div className="sticky bottom-0 -mx-4 flex gap-2 border-t border-slate-100 bg-white p-4">
@@ -513,8 +553,16 @@ function planEndDate(startDate, months) {
   return end.toISOString().slice(0, 10);
 }
 
+// The plan (in months) whose length these dates match, or 0.
+function matchingPlanMonths(startDate, endDate) {
+  if (!startDate || !endDate) return 0;
+  const plan = RENEWAL_PLANS.find((p) => planEndDate(startDate, p.months) === endDate);
+  return plan ? plan.months : 0;
+}
+
 function readableInputDate(value) {
   if (!value) return "-";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const [year, month, day] = value.split("-").map(Number);
   return new Date(year, month - 1, day).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
