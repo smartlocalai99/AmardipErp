@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/router";
+import { liftIconsForLifts } from "@/lib/liftIcons";
 import Head from "next/head";
 import { getUserFromRequest } from "@/lib/auth";
 import { getCustomerRecordsForUser, getCustomerServiceVisitsForUser } from "@/lib/customerAccounts";
@@ -495,7 +496,11 @@ export default function Customerdashboard({
         building: record.location || record.customer_name || "Customer site",
         amcStatus: record.customer_status || "Not available",
         lastChecked: String(record.hoc_date || "").slice(0, 10) || "Not available",
+        doorType: record.door_type || "",
+        cabin: record.cabin || "",
+        siteName: `${record.customer_name || ""} ${record.location || ""}`,
     }));
+    const liftTypeIcons = liftIconsForLifts(initialLifts, 2);
 
     const [activeTab, setActiveTab] = useState(initialTab); // home, complaints, documents, service, profile
 
@@ -1011,7 +1016,26 @@ export default function Customerdashboard({
                                 <div className="grid grid-cols-2 gap-3">
                                     <div className="rounded-3xl bg-white border border-slate-200/60 p-4 shadow-sm flex flex-col justify-between h-26 select-none">
                                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider leading-tight">Total Installed Lifts</span>
-                                        <p className="text-2xl font-black text-slate-900 mt-2">{lifts.length}</p>
+                                        <div className="mt-2 flex items-end justify-between gap-2">
+                                            <p className="text-2xl font-black text-slate-900">{lifts.length}</p>
+                                            {liftTypeIcons.length > 0 && (
+                                                <div className="flex shrink-0 items-end -space-x-3" title={liftTypeIcons.map((icon) => icon.label).join(", ")}>
+                                                    {liftTypeIcons.map((icon) => (
+                                                        // eslint-disable-next-line @next/next/no-img-element
+                                                        <img
+                                                            key={icon.src}
+                                                            src={icon.src}
+                                                            alt={icon.label}
+                                                            width={48}
+                                                            height={48}
+                                                            loading="lazy"
+                                                            decoding="async"
+                                                            className="h-12 w-12 object-contain drop-shadow-sm"
+                                                        />
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
                                     </div>
                                     <div onClick={() => { setActiveTab("complaints"); setComplaintSubTab("logs"); }} className="rounded-3xl bg-white border border-slate-200/60 p-4 shadow-sm hover:shadow active:scale-98 transition flex flex-col justify-between h-26 cursor-pointer select-none">
                                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider leading-tight">Open Support Tickets</span>
