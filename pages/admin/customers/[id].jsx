@@ -94,22 +94,6 @@ function dateInputValue(value) {
   return String(value).slice(0, 10);
 }
 
-function addDays(date, days) {
-  const next = new Date(date);
-  next.setDate(next.getDate() + days);
-  return next;
-}
-
-function addMonths(date, months) {
-  const next = new Date(date);
-  next.setMonth(next.getMonth() + months);
-  return next;
-}
-
-function formatInputDate(date) {
-  return date.toISOString().slice(0, 10);
-}
-
 function getAmcState(customer) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -501,14 +485,45 @@ function AssignServiceSheet({ customer, onClose }) {
   );
 }
 
+const RENEWAL_PLANS = [
+  { months: 1, label: "1 Month" },
+  { months: 2, label: "2 Months" },
+  { months: 3, label: "3 Months" },
+  { months: 6, label: "6 Months" },
+  { months: 12, label: "1 Year" },
+];
+
+// Today as YYYY-MM-DD in the device's own time zone (toISOString would give
+// yesterday's date in India before 5:30 am).
+function todayInputDate() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+// The last day of a plan that starts on startDate (YYYY-MM-DD): e.g. 1 month
+// from 15 Jan ends 14 Feb; from 31 Jan it ends 27/28 Feb (never spills into
+// March). Pure date arithmetic, no time zones.
+function planEndDate(startDate, months) {
+  const [year, month, day] = String(startDate || "").split("-").map(Number);
+  if (!year || !month || !day) return "";
+  const targetMonth = month - 1 + months;
+  const lastDayOfTarget = new Date(Date.UTC(year, targetMonth + 1, 0)).getUTCDate();
+  const end = new Date(Date.UTC(year, targetMonth, Math.min(day, lastDayOfTarget)));
+  end.setUTCDate(end.getUTCDate() - 1);
+  return end.toISOString().slice(0, 10);
+}
+
+function readableInputDate(value) {
+  if (!value) return "-";
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
 function RenewAmcSheet({ customer, onClose, onSaved }) {
-  const today = formatInputDate(new Date());
-  const oneYearEnd = formatInputDate(addDays(addMonths(new Date(), 12), -1));
   const [form, setForm] = useState({
+    months: 12,
     renewalType: "AMC",
-    startDate: today,
-    endDate: oneYearEnd,
-    dueDate: oneYearEnd,
+    startDate: todayInputDate(),
     status: "AMC",
     amount: "",
     notes: "",
@@ -516,38 +531,34 @@ function RenewAmcSheet({ customer, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  // The end (and due) date always follows from the plan and the start date.
+  const endDate = planEndDate(form.startDate, form.months);
 
   function updateField(key, value) {
     setForm((current) => ({ ...current, [key]: value }));
   }
 
-  function applyQuick(type) {
-    const start = new Date();
-    const months = type === "6 Months AMC" ? 6 : 12;
-    const end = formatInputDate(addDays(addMonths(start, months), -1));
-    const startDate = formatInputDate(start);
-    const status = type === "Warranty" ? "WARRANTY" : "AMC";
-    setForm((current) => ({
-      ...current,
-      renewalType: type === "Warranty" ? "WARRANTY" : "AMC",
-      startDate,
-      endDate: end,
-      dueDate: end,
-      status,
-    }));
+  function updateRenewalType(renewalType) {
+    // The customer's status follows the kind of cover chosen.
+    setForm((current) => ({ ...current, renewalType, status: renewalType }));
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (!endDate) {
+      setError("Choose a start date.");
+      return;
+    }
     setSaving(true);
     setError("");
     setMessage("");
 
     try {
+      const { months, ...rest } = form;
       const response = await fetch(`/api/elevator-customers/${customer.id}/renew-amc`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...rest, endDate, dueDate: endDate, planMonths: months }),
       });
       const data = await response.json();
 
@@ -570,35 +581,33 @@ function RenewAmcSheet({ customer, onClose, onSaved }) {
         {error && <div className="rounded-2xl border border-red-100 bg-red-50 p-3 text-xs font-bold text-red-700">{error}</div>}
         {message && <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-3 text-xs font-bold text-emerald-700">{message}</div>}
 
-        <div className="grid grid-cols-3 gap-2">
-          {["1 Year AMC", "6 Months AMC", "Warranty"].map((label) => (
-            <button key={label} type="button" onClick={() => applyQuick(label)} className="h-10 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-black text-slate-700">
-              {label}
-            </button>
-          ))}
-        </div>
-
         <div className="grid gap-3 sm:grid-cols-2">
           <label>
+            <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">Plan</span>
+            <select value={form.months} onChange={(event) => updateField("months", Number(event.target.value))} className="amardip-field w-full text-sm">
+              {RENEWAL_PLANS.map((plan) => <option key={plan.months} value={plan.months}>{plan.label}</option>)}
+            </select>
+          </label>
+          <label>
             <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">Renewal type</span>
-            <select value={form.renewalType} onChange={(event) => updateField("renewalType", event.target.value)} className="amardip-field w-full text-sm">
+            <select value={form.renewalType} onChange={(event) => updateRenewalType(event.target.value)} className="amardip-field w-full text-sm">
               {RENEWAL_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
             </select>
           </label>
+          <label>
+            <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">Start date</span>
+            <input type="date" value={form.startDate} onChange={(event) => updateField("startDate", event.target.value)} className="amardip-field w-full text-sm" />
+          </label>
+          <div>
+            <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">Ends on</span>
+            <p className="flex h-11 items-center rounded-xl bg-slate-50 px-3 text-sm font-black text-slate-800">{readableInputDate(endDate)}</p>
+          </div>
           <label>
             <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">Status</span>
             <select value={form.status} onChange={(event) => updateField("status", event.target.value)} className="amardip-field w-full text-sm">
               {STATUS_OPTIONS.map((status) => <option key={status} value={status}>{status}</option>)}
             </select>
           </label>
-          {["startDate", "endDate", "dueDate"].map((key) => (
-            <label key={key}>
-              <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">
-                {key === "startDate" ? "Start date" : key === "endDate" ? "End date" : "Due date"}
-              </span>
-              <input type="date" value={form[key]} onChange={(event) => updateField(key, event.target.value)} className="amardip-field w-full text-sm" />
-            </label>
-          ))}
           <label>
             <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-400">Amount</span>
             <input value={form.amount} onChange={(event) => updateField("amount", event.target.value)} className="amardip-field w-full text-sm" />
