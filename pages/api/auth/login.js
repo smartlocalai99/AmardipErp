@@ -1,5 +1,5 @@
 import { query } from "@/lib/db";
-import { normalizeMobileNumber } from "@/lib/customerAccounts";
+import { customerLoginMobile, createCustomerLoginFromRecords, linkCustomerRecordsByMobile } from "@/lib/customerAccounts";
 import { ensureCustomerAccountSchema, ensureUserLoginDeviceColumns } from "@/lib/usersSchema";
 import { describeDevice } from "@/lib/deviceInfo";
 import { issueSessionCookie } from "@/lib/auth";
@@ -17,7 +17,7 @@ export default async function handler(req, res) {
     const { mobileNumber, username, password } = req.body || {};
     const isCustomerMobileLogin = mobileNumber !== undefined;
     const identifier = isCustomerMobileLogin
-        ? normalizeMobileNumber(mobileNumber)
+        ? customerLoginMobile(mobileNumber)
         : String(username || "").trim().toLowerCase();
 
     if (!identifier || !password) {
@@ -32,34 +32,38 @@ export default async function handler(req, res) {
     try {
         await ensureCustomerAccountSchema();
 
-        // Retrieve user from the database
+        const invalid = () => res.status(401).json({
+            success: false,
+            message: isCustomerMobileLogin
+                ? "Invalid mobile number or password"
+                : "Invalid username or password",
+        });
+
+        // Retrieve user from the database (a customer login made with the
+        // +91 prefix is found too).
         const userRes = await query(
             isCustomerMobileLogin
-                ? "SELECT * FROM users WHERE username = $1 AND role = 'customer' LIMIT 1"
+                ? `SELECT * FROM users WHERE username = ANY($1) AND role = 'customer'
+                   ORDER BY (username = $2) DESC LIMIT 1`
                 : "SELECT * FROM users WHERE username = $1 LIMIT 1",
-            [identifier]
+            isCustomerMobileLogin ? [[identifier, `91${identifier}`], identifier] : [identifier]
         );
-        
-        if (userRes.rowCount === 0) {
-            return res.status(401).json({
-                success: false,
-                message: isCustomerMobileLogin
-                    ? "Invalid mobile number or password"
-                    : "Invalid username or password",
-            });
-        }
 
-        const user = userRes.rows[0];
-
-        // Compare password hash
-        const isPasswordCorrect = await bcrypt.compare(password, user.password_hash);
-        if (!isPasswordCorrect) {
-            return res.status(401).json({
-                success: false,
-                message: isCustomerMobileLogin
-                    ? "Invalid mobile number or password"
-                    : "Invalid username or password",
-            });
+        let user = userRes.rows[0];
+        if (!user) {
+            // A customer on our records without a login yet (added after the
+            // logins were created): the PIN is the last 4 digits of the
+            // mobile — create the login now.
+            if (!isCustomerMobileLogin || identifier.length !== 10 || String(password) !== identifier.slice(-4)) return invalid();
+            user = await createCustomerLoginFromRecords(identifier, await bcrypt.hash(identifier.slice(-4), 10));
+            if (!user) return invalid();
+        } else {
+            const isPasswordCorrect = await bcrypt.compare(password, user.password_hash);
+            if (!isPasswordCorrect) return invalid();
+            // Lifts added later under the same mobile show up in the app too.
+            if (isCustomerMobileLogin) {
+                await linkCustomerRecordsByMobile(user.id, identifier).catch((err) => console.error("Customer record linking failed:", err));
+            }
         }
 
         if (DEVICE_TRACKED_ROLES.has(user.role)) {

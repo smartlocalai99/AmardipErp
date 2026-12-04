@@ -220,6 +220,8 @@ function mapComplaintForCustomer(complaint) {
         checkedInAt: complaint.checkedInAt || null,
         completedAt: complaint.resolvedAt || null,
         signatureImage: jc?.signatureImage || null,
+        hasSignature: Boolean(jc?.signatureImage || jc?.hasSignature),
+        signatureComplaintId: complaint.id || null,
         customerRepName: jc?.customerRepName || null,
         materials: complaint.materials || [],
     };
@@ -271,9 +273,44 @@ function mapServiceVisitForCustomer(visit) {
         checkedInAt: visit.checked_in_at || null,
         completedAt: visit.completed_at || null,
         signatureImage: visit.signature_image || null,
+        hasSignature: Boolean(visit.signature_image || visit.has_signature),
+        signatureComplaintId: visit.complaint_id || null,
         customerRepName: visit.customer_rep_name || null,
         materials: [],
     };
+}
+
+// The technician's signature on a ticket: fetched only when the ticket is
+// opened (lists don't carry the large picture).
+function TicketSignature({ ticket }) {
+    const [loaded, setLoaded] = useState({ id: null, image: null });
+    const wanted = !ticket.signatureImage && ticket.hasSignature && ticket.signatureComplaintId ? ticket.signatureComplaintId : null;
+    useEffect(() => {
+        if (!wanted) return undefined;
+        let active = true;
+        fetch(`/api/customer/signature?complaintId=${encodeURIComponent(wanted)}`)
+            .then((res) => res.json())
+            .then((data) => {
+                if (active && data.success) setLoaded({ id: wanted, image: data.signatureImage });
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, [wanted]);
+    const image = ticket.signatureImage || (loaded.id === wanted ? loaded.image : null);
+    if (!image && !ticket.hasSignature) return null;
+    return (
+        <div>
+            <span className="block text-[9px] font-semibold text-slate-400 uppercase">Signed By {ticket.customerRepName || ""}</span>
+            {image ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={image} alt="Customer signature" className="h-20 rounded-lg border border-emerald-100 bg-white mt-1" />
+            ) : (
+                <div className="h-20 w-40 mt-1 rounded-lg border border-emerald-100 bg-slate-50 animate-pulse" />
+            )}
+        </div>
+    );
 }
 
 // One label per real lifecycle stage — an arrival is worth calling out on
@@ -566,26 +603,21 @@ export default function Customerdashboard({
 
     const [materialRequests, setMaterialRequests] = useState([]);
 
+    // One request fills both lists: complaints (every breakdown, plus service
+    // visits still open) and service tickets (all service visits).
     const fetchCustomerComplaints = useCallback(async () => {
-        try {
-            const res = await fetch("/api/customer/complaints?page=1&pageSize=50");
-            const data = await res.json();
-            if (!res.ok || !data.success) throw new Error(data.message || "Failed to load complaints");
-            setComplaintError("");
-            setComplaints((data.complaints || []).map(mapComplaintForCustomer));
-        } catch (err) {
-            setComplaintError(err.message || "Failed to load complaints");
-        }
-    }, []);
-
-    const fetchCustomerServiceTickets = useCallback(async () => {
         try {
             const res = await fetch("/api/customer/complaints?page=1&pageSize=100&includeServiceRequests=true");
             const data = await res.json();
-            if (!res.ok || !data.success) throw new Error(data.message || "Failed to load service tickets");
-            setServiceTickets((data.complaints || []).filter((ticket) => ticket.complaintType === "SERVICE_REQUEST").map(mapComplaintForCustomer));
+            if (!res.ok || !data.success) throw new Error(data.message || "Failed to load complaints");
+            const rows = data.complaints || [];
+            setComplaintError("");
+            setComplaints(rows
+                .filter((ticket) => ticket.complaintType !== "SERVICE_REQUEST" || !["RESOLVED", "CLOSED", "CANCELLED"].includes(ticket.status))
+                .map(mapComplaintForCustomer));
+            setServiceTickets(rows.filter((ticket) => ticket.complaintType === "SERVICE_REQUEST").map(mapComplaintForCustomer));
         } catch (err) {
-            setComplaintError(err.message || "Failed to load service tickets");
+            setComplaintError(err.message || "Failed to load complaints");
         }
     }, []);
 
@@ -615,7 +647,6 @@ export default function Customerdashboard({
     useEffect(() => {
         const initialLoad = window.setTimeout(() => {
             fetchCustomerComplaints();
-            fetchCustomerServiceTickets();
             fetchCustomerNotifications();
 
             const storedReqs = localStorage.getItem("amardip_material_requests");
@@ -629,7 +660,7 @@ export default function Customerdashboard({
         }, 0);
 
         return () => window.clearTimeout(initialLoad);
-    }, [fetchCustomerComplaints, fetchCustomerServiceTickets, fetchCustomerNotifications]);
+    }, [fetchCustomerComplaints, fetchCustomerNotifications]);
 
     const contractStatus = String(amcData.status || "").trim().toUpperCase();
     // "1M"/"2M" are short informal AMC arrangements — AMC in substance, same
@@ -1646,13 +1677,7 @@ export default function Customerdashboard({
                                                 </div>
                                             )}
 
-                                            {selectedTrackComplaint.signatureImage && (
-                                                <div>
-                                                    <span className="block text-[9px] font-semibold text-slate-400 uppercase">Signed By {selectedTrackComplaint.customerRepName || ""}</span>
-                                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                                    <img src={selectedTrackComplaint.signatureImage} alt="Customer signature" className="h-20 rounded-lg border border-emerald-100 bg-white mt-1" />
-                                                </div>
-                                            )}
+                                            <TicketSignature ticket={selectedTrackComplaint} />
 
                                             {selectedTrackComplaint.gps && (
                                                 <div>

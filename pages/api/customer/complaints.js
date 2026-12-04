@@ -25,6 +25,13 @@ export default async function handler(req, res) {
       includeServiceRequests: req.query.includeServiceRequests === "true",
     });
     await attachMaterialsToComplaints(result.rows);
+    // Signature pictures are large: the list only says whether there is one,
+    // and the app fetches it when the customer opens that ticket.
+    for (const row of result.rows) {
+      if (row.jobCompletion?.signatureImage) {
+        row.jobCompletion = { ...row.jobCompletion, signatureImage: null, hasSignature: true };
+      }
+    }
     return res.status(200).json({ success: true, complaints: result.rows, ...result });
   } catch (err) {
     console.error("Customer complaints error:", err);
