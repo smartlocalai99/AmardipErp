@@ -11,7 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 
 const typeOptions = {
-  noOfFloors: ["G+1", "G+2", "G+3", "G+4", "G+5"],
+  noOfFloors: ["G+1", "G+2", "G+3", "G+4", "G+5", "G+6", "G+7"],
   noOfPassenger: [6, 8, 10, 13, 18],
   doorType: ["MS FRAME COLLAPSIBLE GATE", "SS FRAME COLLAPSIBLE GATE", "MS SWING DOOR SMALL VISION", "SS SWING DOOR SMALL VISION", "MANUAL MS TELISCOPIC DOOR", "MANUAL SS TELISCOPIC DOOR", "MS CLAD AUTO DOOR", "SS CLAD AUTO DOOR", "SS HALF VISION GLASS AUTO DOOR", "SS FULL VISION GLASS AUTO DOOR", "MS HALF VISION GLASS AUTO DOOR", "MS FULL VISION GLASS AUTO DOOR"],
   cabinType: ["MS CABIN", "SS CABIN", "SS CABIN AUTO DOOR", "MS CABIN AUTO DOOR"],
