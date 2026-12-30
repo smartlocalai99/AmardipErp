@@ -1401,7 +1401,7 @@ function AdmindashboardShell({ user }) {
                 throw new Error(data.message || "Failed to update password");
             }
 
-            setResetSuccess("Password updated successfully!");
+            setResetSuccess("PIN updated.");
             setResetPasswordValue("");
 
             setTimeout(() => {
@@ -3370,21 +3370,18 @@ function AdmindashboardShell({ user }) {
 
                             <div>
                                 <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1.5">
-                                    {selectedResetUser.role === "customer" ? "New Password" : "New PIN"}
+                                    New PIN
                                 </label>
                                 <input
                                     type="password"
                                     required
-                                    inputMode={selectedResetUser.role === "customer" ? undefined : "numeric"}
-                                    pattern={selectedResetUser.role === "customer" ? undefined : "[0-9]*"}
-                                    maxLength={selectedResetUser.role === "customer" ? undefined : 4}
+                                    inputMode="numeric"
+                                    pattern="[0-9]{4}"
+                                    minLength={4}
+                                    maxLength={4}
                                     value={resetPasswordValue}
-                                    onChange={(e) => setResetPasswordValue(
-                                        selectedResetUser.role === "customer"
-                                            ? e.target.value
-                                            : e.target.value.replace(/\D/g, "").slice(0, 4)
-                                    )}
-                                    placeholder={selectedResetUser.role === "customer" ? "Enter new password" : "4-digit PIN"}
+                                    onChange={(e) => setResetPasswordValue(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                                    placeholder="4-digit PIN"
                                     className="h-10.5 w-full px-4 rounded-xl border border-slate-200 text-base outline-none focus:border-[#0a649d] focus:shadow-[0_0_0_3px_rgba(10,100,157,0.1)] transition"
                                 />
                             </div>

@@ -30,13 +30,10 @@ export default async function handler(req, res) {
 
         const user = checkUser.rows[0];
 
-        // Staff accounts sign in with a 4-digit PIN instead of a free-form
-        // password; customers keep the longer password.
-        if (user.role !== "customer" && !/^\d{4}$/.test(newPassword)) {
+        // Everyone signs in with a 4-digit PIN — customers too, since the
+        // customer login box only accepts digits.
+        if (!/^\d{4}$/.test(newPassword)) {
             return res.status(400).json({ success: false, message: "PIN must be exactly 4 digits." });
-        }
-        if (user.role === "customer" && newPassword.trim().length < 4) {
-            return res.status(400).json({ success: false, message: "Password must be at least 4 characters long." });
         }
 
         await ensureUserPasswordPlainColumn();

@@ -71,12 +71,12 @@ async function setup() {
         const resCust = await client.query("SELECT id FROM users WHERE username = $1", ["9999999999"]);
         if (resCust.rowCount === 0) {
             console.log("Hashing password for customer...");
-            const hashCust = await bcrypt.hash("customer123", 10);
+            const hashCust = await bcrypt.hash("9999", 10);
             await client.query(
                 `INSERT INTO users (username, password_hash, name, role, phone) VALUES ($1, $2, $3, $4, $5)`,
                 ["9999999999", hashCust, "Apex Business Park", "customer", "9999999999"]
             );
-            console.log("Default customer created successfully: username='9999999999', password='customer123'");
+            console.log("Default customer created successfully: username='9999999999', PIN='9999'");
         }
 
         console.log("Checking if default technician exists...");

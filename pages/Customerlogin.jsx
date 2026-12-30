@@ -3,6 +3,7 @@ import { useRouter } from "next/router";
 import Head from "next/head";
 import Image from "next/image";
 import { getUserFromRequest } from "@/lib/auth";
+import { cleanMobileInput, cleanPinInput, isValidMobile, isValidPin } from "@/lib/loginInput";
 
 const LOGIN_THEME = {
   primary: "#0a649d",
@@ -183,9 +184,14 @@ export default function Customerlogin() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const canSubmit = isValidMobile(mobileNumber) && isValidPin(password);
 
   async function handleLogin(event) {
     event.preventDefault();
+    if (!canSubmit) {
+      setError("Enter your 10-digit mobile number and 4-digit PIN");
+      return;
+    }
     setLoading(true);
     setError("");
 
@@ -285,10 +291,13 @@ export default function Customerlogin() {
                       type="tel"
                       inputMode="numeric"
                       pattern="[0-9]*"
-                      maxLength={15}
                       value={mobileNumber}
-                      onChange={(event) => setMobileNumber(event.target.value.replace(/\D/g, ""))}
-                      placeholder="Enter mobile number"
+                      onChange={(event) => setMobileNumber(cleanMobileInput(event.target.value))}
+                      onPaste={(event) => {
+                        event.preventDefault();
+                        setMobileNumber(cleanMobileInput(event.clipboardData.getData("text")));
+                      }}
+                      placeholder="10-digit mobile number"
                       autoComplete="tel"
                       required
                       className="mt-1 w-full bg-transparent text-[14px] font-medium text-[#111827] outline-none placeholder:text-[#c4c9d2]"
@@ -310,8 +319,10 @@ export default function Customerlogin() {
                     <input
                       type={showPassword ? "text" : "password"}
                       inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={4}
                       value={password}
-                      onChange={(event) => setPassword(event.target.value)}
+                      onChange={(event) => setPassword(cleanPinInput(event.target.value))}
                       placeholder="Last 4 digits of your mobile number"
                       autoComplete="current-password"
                       required
@@ -338,7 +349,7 @@ export default function Customerlogin() {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !canSubmit}
                 className="mt-7 h-[52px] w-full rounded-[16px] text-[15px] font-semibold text-white shadow-[0_14px_28px_rgba(10,100,157,0.28)] transition duration-300 hover:translate-y-[-1px] hover:shadow-[0_18px_34px_rgba(10,100,157,0.35)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-65"
                 style={{
                   background: `linear-gradient(135deg, ${LOGIN_THEME.primary}, ${LOGIN_THEME.primaryDark})`,

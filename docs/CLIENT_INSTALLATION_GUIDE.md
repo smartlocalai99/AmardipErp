@@ -148,7 +148,7 @@ These accounts are created by `scripts/setup-db.js` so the client can log in on 
 | Username | Password | Role | Portal |
 |---|---|---|---|
 | `superadmin` | `superadmin123` | superadmin | Staff Portal (`/Adminlogin`) |
-| `9999999999` | `customer123` | customer | Customer Portal (`/Customerlogin`) |
+| `9999999999` | `9999` | customer | Customer Portal (`/Customerlogin`) |
 | `tech50` | `tech123` | worker | Technician Portal (`/Technicianlogin`) |
 | `store50` | `store123` | storekeeper | Store Portal (`/Storelogin`) |
 
